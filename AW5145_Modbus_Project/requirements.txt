@@ -1,0 +1,5 @@
+pymodbus
+pandas
+matplotlib
+tabulate
+rich
