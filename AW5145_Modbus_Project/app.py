@@ -3,8 +3,10 @@ import os
 from datetime import datetime
 from modbus_client import AW5145
 from apscheduler.schedulers.background import BackgroundScheduler
+from flask_cors import CORS  # Import our browser unblocking library
 
 app = Flask(__name__)
+CORS(app)  # Apply absolute cross-origin permission tokens to the gateway
 
 # Global runtime variables to store live telemetry directly in the Cloud RAM
 LIVE_DATA = {
@@ -18,7 +20,7 @@ def poll_sensor_data():
     HOME_PUBLIC_IP = "223.178.211.85"
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     try:
-        # Perfectly indented block tracking via public port 9000
+        # Route requests directly down to your home network on custom public port 9000
         client = AW5145(ip=HOME_PUBLIC_IP, port=9000, slave=1)
         data = client.read(address=0, count=2)
         
@@ -32,7 +34,7 @@ def poll_sensor_data():
             LIVE_DATA["time"] = timestamp
             print(f"[{timestamp}] Memory Sync Success -> Temp: {temp_val}°C | Hum: {hum_val}%")
     except Exception as e:
-        print(f"[{timestamp}] Cloud polling bridge timeout: {e}")
+        print(f"[{timestamp}] Cloud polling loop timeout: {e}")
 
 # Prevent Gunicorn worker collisions using web server locks
 if not app.debug or os.environ.get('WERKZEUG_RUN_MAIN') == 'true':
@@ -78,6 +80,7 @@ HTML_TEMPLATE = """
 
     <script>
         setInterval(function() {
+            // Fetch live layout properties directly with unblocked browser security tokens
             fetch('/api/live')
                 .then(res => res.json())
                 .then(data => {
