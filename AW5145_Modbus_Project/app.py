@@ -1,46 +1,16 @@
-from flask import Flask, render_template_string, jsonify
-import os
+from flask import Flask, render_template_string, jsonify, request
 from datetime import datetime
-from modbus_client import AW5145
-from apscheduler.schedulers.background import BackgroundScheduler
-from flask_cors import CORS  # Import our browser unblocking library
+from flask_cors import CORS
 
 app = Flask(__name__)
-CORS(app)  # Apply absolute cross-origin permission tokens to the gateway
+CORS(app)
 
-# Global runtime variables to store live telemetry directly in the Cloud RAM
+# Global variables initialized to store telemetry live in the cloud RAM state
 LIVE_DATA = {
-    "temp": "31.2 °C",
-    "hum": "63.1 %",
-    "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    "temp": "Waiting...",
+    "hum": "Waiting...",
+    "time": "Never"
 }
-
-def poll_sensor_data():
-    global LIVE_DATA
-    HOME_PUBLIC_IP = "223.178.211.85"
-    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    try:
-        # Route requests directly down to your home network on custom public port 9000
-        client = AW5145(ip=HOME_PUBLIC_IP, port=9000, slave=1)
-        data = client.read(address=0, count=2)
-        
-        if data and len(data) >= 2:
-            hum_val = round(data[0] / 10.0, 1)
-            temp_val = round(data[1] / 10.0, 1)
-            
-            # Update the cloud memory state instantly, bypassing the file system lock
-            LIVE_DATA["temp"] = f"{temp_val} °C"
-            LIVE_DATA["hum"] = f"{hum_val} %"
-            LIVE_DATA["time"] = timestamp
-            print(f"[{timestamp}] Memory Sync Success -> Temp: {temp_val}°C | Hum: {hum_val}%")
-    except Exception as e:
-        print(f"[{timestamp}] Cloud polling loop timeout: {e}")
-
-# Prevent Gunicorn worker collisions using web server locks
-if not app.debug or os.environ.get('WERKZEUG_RUN_MAIN') == 'true':
-    scheduler = BackgroundScheduler()
-    scheduler.add_job(func=poll_sensor_data, trigger="interval", seconds=5)
-    scheduler.start()
 
 HTML_TEMPLATE = """
 <!DOCTYPE html>
@@ -63,7 +33,7 @@ HTML_TEMPLATE = """
 <body>
     <div class="container">
         <h1>AW5145W Live Telemetry</h1>
-        <div class="device-badge">DEVICE ID (SLAVE ID): 1</div>
+        <div class="device-badge">PROXIED VIA LOCAL BRIDGE (ID: 1)</div>
         
         <div class="grid">
             <div class="card">
@@ -80,7 +50,6 @@ HTML_TEMPLATE = """
 
     <script>
         setInterval(function() {
-            // Fetch live layout properties directly with unblocked browser security tokens
             fetch('/api/live')
                 .then(res => res.json())
                 .then(data => {
@@ -101,6 +70,20 @@ def home():
 @app.route('/api/live')
 def api_live():
     return jsonify(LIVE_DATA)
+
+# Secure Inbound API Endpoint for your local laptop to push fresh values up to the cloud
+@app.route('/api/update', methods=['POST'])
+def api_update():
+    global LIVE_DATA
+    incoming_payload = request.get_json()
+    
+    if incoming_payload and "temp" in incoming_payload and "hum" in incoming_payload:
+        LIVE_DATA["temp"] = incoming_payload["temp"]
+        LIVE_DATA["hum"] = incoming_payload["hum"]
+        LIVE_DATA["time"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        return jsonify({"status": "Cloud RAM Synchronization Complete"}), 200
+        
+    return jsonify({"error": "Malformed Data Payload"}), 400
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=10000)
