@@ -10,30 +10,30 @@ app = Flask(__name__)
 CSV_PATH = os.path.join("logs", "data.csv")
 os.makedirs("logs", exist_ok=True)
 
-# 1. Standalone Free Polling Task (No background thread block)
 def poll_sensor_data():
     HOME_PUBLIC_IP = "223.178.211.85"
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     try:
+        # Initialize a single, isolated network probe over Port 502
         client = AW5145(ip=HOME_PUBLIC_IP, port=502, slave=1)
         data = client.read(address=0, count=2)
         
         if data and len(data) >= 2:
-            hum = round(data[0] / 10.0, 1)
-            temp = round(data[1] / 10.0, 1)
+            hum = round(data / 10.0, 1)
+            temp = round(data / 10.0, 1)
             
             with open(CSV_PATH, "a", newline="") as f:
                 writer = csv.writer(f)
                 writer.writerow([timestamp, temp, hum])
             print(f"[{timestamp}] Free Poll Success -> Temp: {temp}°C | Hum: {hum}%")
     except Exception as e:
-        print(f"[{timestamp}] Free Poll Timeout: {e}")
+        print(f"[{timestamp}] Free Poll Tracking Dropout: {e}")
 
-# 2. Fire Up the Free Internal Scheduler Engine
-scheduler = BackgroundScheduler()
-# Polls your home router safely every 10 seconds right inside the free traffic channel
-scheduler.add_job(func=poll_sensor_data, trigger="interval", seconds=10)
-scheduler.start()
+# Process verification engine to prevent worker collisions
+if not app.debug or os.environ.get('WERKZEUG_RUN_MAIN') == 'true':
+    scheduler = BackgroundScheduler()
+    scheduler.add_job(func=poll_sensor_data, trigger="interval", seconds=10)
+    scheduler.start()
 
 def get_latest_data():
     if not os.path.exists(CSV_PATH) or os.stat(CSV_PATH).st_size == 0:
