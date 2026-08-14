@@ -1,10 +1,42 @@
 from flask import Flask, render_template_string, jsonify
 import pandas as pd
 import os
-import config
+import csv
+import time
+import threading
+from datetime import datetime
+from modbus_client import AW5145
 
 app = Flask(__name__)
 CSV_PATH = os.path.join("logs", "data.csv")
+os.makedirs("logs", exist_ok=True)
+
+# 1. Background Engine to Poll Your Airtel Router Over the Web Channel
+def background_data_logger():
+    # Targets your home network gateway IP mapped directly via your router's port forwarding
+    HOME_PUBLIC_IP = "223.178.211.85"
+    print("Cloud Data Polling Engine Initialized...")
+    
+    while True:
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        try:
+            # Connect to Sensor 1 on Port 502
+            client = AW5145(ip=HOME_PUBLIC_IP, port=502, slave=1)
+            data = client.read(address=0, count=2)
+            
+            if data and len(data) >= 2:
+                hum = round(data[0] / 10.0, 1)
+                temp = round(data[1] / 10.0, 1)
+                
+                # Append the fresh metrics to our centralized database tracking file
+                with open(CSV_PATH, "a", newline="") as f:
+                    writer = csv.writer(f)
+                    writer.writerow([timestamp, temp, hum])
+                print(f"[{timestamp}] Polled Successfully -> Temp: {temp}°C | Hum: {hum}%")
+        except Exception as e:
+            print(f"[{timestamp}] Cloud network polling dropout: {e}")
+            
+        time.sleep(5) # Poll data safely every 5 seconds to match browser intervals
 
 def get_latest_data():
     if not os.path.exists(CSV_PATH) or os.stat(CSV_PATH).st_size == 0:
@@ -39,7 +71,7 @@ HTML_TEMPLATE = """
 <body>
     <div class="container">
         <h1>AW5145W Live Telemetry</h1>
-        <div class="device-badge">DEVICE ID (SLAVE ID): {{ device_id }}</div>
+        <div class="device-badge">DEVICE ID (SLAVE ID): 1</div>
         
         <div class="grid">
             <div class="card">
@@ -72,7 +104,7 @@ HTML_TEMPLATE = """
 @app.route('/')
 def home():
     t, h, tm = get_latest_data()
-    return render_template_string(HTML_TEMPLATE, device_id=config.SLAVE_ID, temp=t, hum=h, time=tm)
+    return render_template_string(HTML_TEMPLATE, temp=t, hum=h, time=tm)
 
 @app.route('/api/live')
 def api_live():
@@ -80,4 +112,6 @@ def api_live():
     return jsonify({"temp": t, "hum": h, "time": tm})
 
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5000)
+    # 2. Fire the network thread before launching the web server layout gateway
+    threading.Thread(target=background_data_logger, daemon=True).start()
+    app.run(host='0.0.0.0', port=10000) # Render maps internal services over port 10000 by default
