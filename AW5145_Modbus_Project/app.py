@@ -2,41 +2,38 @@ from flask import Flask, render_template_string, jsonify
 import pandas as pd
 import os
 import csv
-import time
-import threading
 from datetime import datetime
 from modbus_client import AW5145
+from apscheduler.schedulers.background import BackgroundScheduler
 
 app = Flask(__name__)
 CSV_PATH = os.path.join("logs", "data.csv")
 os.makedirs("logs", exist_ok=True)
 
-# 1. Background Engine to Poll Your Airtel Router Over the Web Channel
-def background_data_logger():
-    # Targets your home network gateway IP mapped directly via your router's port forwarding
+# 1. Standalone Free Polling Task (No background thread block)
+def poll_sensor_data():
     HOME_PUBLIC_IP = "223.178.211.85"
-    print("Cloud Data Polling Engine Initialized...")
-    
-    while True:
-        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        try:
-            # Connect to Sensor 1 on Port 502
-            client = AW5145(ip=HOME_PUBLIC_IP, port=502, slave=1)
-            data = client.read(address=0, count=2)
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        client = AW5145(ip=HOME_PUBLIC_IP, port=502, slave=1)
+        data = client.read(address=0, count=2)
+        
+        if data and len(data) >= 2:
+            hum = round(data[0] / 10.0, 1)
+            temp = round(data[1] / 10.0, 1)
             
-            if data and len(data) >= 2:
-                hum = round(data[0] / 10.0, 1)
-                temp = round(data[1] / 10.0, 1)
-                
-                # Append the fresh metrics to our centralized database tracking file
-                with open(CSV_PATH, "a", newline="") as f:
-                    writer = csv.writer(f)
-                    writer.writerow([timestamp, temp, hum])
-                print(f"[{timestamp}] Polled Successfully -> Temp: {temp}°C | Hum: {hum}%")
-        except Exception as e:
-            print(f"[{timestamp}] Cloud network polling dropout: {e}")
-            
-        time.sleep(5) # Poll data safely every 5 seconds to match browser intervals
+            with open(CSV_PATH, "a", newline="") as f:
+                writer = csv.writer(f)
+                writer.writerow([timestamp, temp, hum])
+            print(f"[{timestamp}] Free Poll Success -> Temp: {temp}°C | Hum: {hum}%")
+    except Exception as e:
+        print(f"[{timestamp}] Free Poll Timeout: {e}")
+
+# 2. Fire Up the Free Internal Scheduler Engine
+scheduler = BackgroundScheduler()
+# Polls your home router safely every 10 seconds right inside the free traffic channel
+scheduler.add_job(func=poll_sensor_data, trigger="interval", seconds=10)
+scheduler.start()
 
 def get_latest_data():
     if not os.path.exists(CSV_PATH) or os.stat(CSV_PATH).st_size == 0:
@@ -54,7 +51,7 @@ HTML_TEMPLATE = """
 <!DOCTYPE html>
 <html>
 <head>
-    <title>Dockerized Sensor Dashboard</title>
+    <title>Free Cloud Sensor Dashboard</title>
     <style>
         body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; padding: 40px; background-color: #1e1e24; color: #fff; text-align: center; }
         .container { max-width: 600px; margin: auto; background: #2a2a35; padding: 30px; border-radius: 15px; box-shadow: 0 8px 16px rgba(0,0,0,0.3); }
@@ -112,6 +109,4 @@ def api_live():
     return jsonify({"temp": t, "hum": h, "time": tm})
 
 if __name__ == '__main__':
-    # 2. Fire the network thread before launching the web server layout gateway
-    threading.Thread(target=background_data_logger, daemon=True).start()
-    app.run(host='0.0.0.0', port=10000) # Render maps internal services over port 10000 by default
+    app.run(host='0.0.0.0', port=10000)
