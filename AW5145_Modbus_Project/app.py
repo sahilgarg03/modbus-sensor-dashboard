@@ -18,8 +18,8 @@ def poll_sensor_data():
     HOME_PUBLIC_IP = "223.178.211.85"
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     try:
-        # Pull real-time metrics directly from your Airtel home network bridge
-        client = AW5145(ip=HOME_PUBLIC_IP, port=502, slave=1)
+        # Connect to your home public IP on the unblocked carrier port 9000
+client = AW5145(ip=HOME_PUBLIC_IP, port=9000, slave=1)
         data = client.read(address=0, count=2)
         
         if data and len(data) >= 2:
