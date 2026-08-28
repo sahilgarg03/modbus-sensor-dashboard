@@ -1,0 +1,7 @@
+# ESP Wi-Fi Configurator & Temperature/Humidity Logger Utility
+#
+# Standard Python 3.8+ built-in modules are used for core execution (socket, threading, tkinter, http.server, json).
+# The following dependencies are optional:
+
+# Optional: For compiling standalone single-file .exe for Windows:
+pyinstaller>=5.0.0
